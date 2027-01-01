@@ -30,12 +30,12 @@ let activeRunner: RiftRunner | null = null;
 // Copied from `FMODProject/Assets/Amer Assets/The Breaker Rift/The Breaker Rift Event.wav`
 // and `FMODProject/Assets/Amer Assets/Player/Weapons/The Breaker/The Breaker Equip-001.wav`
 // ============================================================================
-const RIFT_EVENT_URL = "/assets/sfx/breaker-rift-event.wav";
+const RIFT_EVENT_URL = "/assets/sfx/breaker-rift-event.m4a";
 const EQUIP_URLS = [
-  "/assets/sfx/breaker-equip-1.wav",
-  "/assets/sfx/breaker-equip-2.wav",
+  "/assets/sfx/breaker-equip-1.m4a",
+  "/assets/sfx/breaker-equip-2.m4a",
 ];
-const ATTACK_URL = "/assets/sfx/breaker-attack-1.wav";
+const ATTACK_URL = "/assets/sfx/breaker-attack-1.m4a";
 
 let preloadStarted = false;
 

@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import { getTranslations, loadTranslations } from "./index";
@@ -80,6 +81,9 @@ export function LanguageProvider({
     t: getTranslations(initialLocale),
   }));
 
+  // Dictionaries load at different speeds; only the most recent choice may win.
+  const latestRequestRef = useRef(0);
+
   const applyLocaleAsync = useCallback((target: Locale, shouldPersist: boolean) => {
     const normalized = normalizeLocale(target);
     if (shouldPersist) {
@@ -91,7 +95,9 @@ export function LanguageProvider({
       document.documentElement.dir = immediateOption.dir;
     }
 
+    const requestId = ++latestRequestRef.current;
     void loadTranslations(normalized).then((dict) => {
+      if (requestId !== latestRequestRef.current) return;
       setBundle({ locale: normalized, t: dict });
     });
   }, []);
@@ -101,7 +107,9 @@ export function LanguageProvider({
     const saved = readPersistedClientLocale();
     if (saved && saved !== initialLocale) {
       persistLocale(saved);
+      const requestId = ++latestRequestRef.current;
       void loadTranslations(saved).then((dict) => {
+        if (requestId !== latestRequestRef.current) return;
         setBundle({ locale: saved, t: dict });
       });
     }
@@ -111,8 +119,14 @@ export function LanguageProvider({
   const option = getLocaleOption(locale);
 
   useEffect(() => {
-    document.documentElement.lang = locale;
-    document.documentElement.dir = option.dir;
+    const root = document.documentElement;
+    const pending = root.getAttribute("data-lang-pending");
+    // First effect run: still English while the saved language loads. Keep what the boot
+    // script set rather than switching lang/dir back and forth.
+    if (pending && pending !== locale) return;
+    root.removeAttribute("data-lang-pending");
+    root.lang = locale;
+    root.dir = option.dir;
     const path = document.location.pathname;
     if (path === "/" && t.meta.siteTitle) {
       document.title = t.meta.siteTitle;

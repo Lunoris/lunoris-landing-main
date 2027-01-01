@@ -19,6 +19,7 @@ export function HeroSection({ heroRef }: HeroSectionProps) {
         <ResilientVideo
           className="lunoris-hero-video"
           src="/assets/PressAnyKeyVideo.mp4"
+          mobileSrc="/assets/PressAnyKeyVideo-mobile.mp4"
           poster="/assets/dream-level-1.png"
           preload="auto"
         />

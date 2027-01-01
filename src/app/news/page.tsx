@@ -6,6 +6,7 @@ import { NewsArchiveClient } from "@/components/sections/NewsArchiveClient";
 export const revalidate = 300;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/news" },
   title: "Chronicles & News | Lunoris: Piece of Mind",
   description:
     "Latest development updates, world lore dispatches, and gameplay teasers for Lunoris: Piece of Mind.",

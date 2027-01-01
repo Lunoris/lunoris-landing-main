@@ -14,11 +14,26 @@
  *
  * 4) Deleting an article by slug:
  *    node scripts/publish-news.mjs --delete my-article-slug
+ *
+ * Vercel rejects request bodies over 4.5 MB, so larger files go straight to Vercel Blob
+ * with a one-file token from the API. Servers without Blob take the usual upload.
  */
 
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
+import { put } from "@vercel/blob/client";
+
+const MAX_REQUEST_MEDIA_BYTES = 4 * 1024 * 1024;
+const MEDIA_TYPES = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+};
 
 async function loadEnvLocal() {
   try {
@@ -91,6 +106,50 @@ async function sendMultipartSigned(targetUrl, method, form) {
   });
 }
 
+async function postJsonSigned(targetUrl, payload) {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  return fetch(targetUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildAuthHeaders("POST", new URL(targetUrl).pathname, body),
+    },
+    body,
+  });
+}
+
+/** Uploads a file straight to Vercel Blob. Returns null if the server has no Blob storage. */
+async function uploadDirect(baseUrl, filePath, buffer) {
+  const contentType = MEDIA_TYPES[path.extname(filePath).toLowerCase()];
+  if (!contentType) {
+    throw new Error(`Unsupported media file: ${filePath}`);
+  }
+  const endpoint = `${baseUrl}/api/news/upload`;
+
+  const grantRes = await postJsonSigned(endpoint, {
+    action: "direct-upload",
+    contentType,
+    size: buffer.length,
+  });
+  if (grantRes.status === 501) return null;
+  const grant = await grantRes.json();
+  if (!grantRes.ok) throw new Error(`Upload refused: ${grant.error}`);
+
+  const blob = await put(grant.pathname, buffer, {
+    access: "public",
+    token: grant.clientToken,
+    contentType,
+  });
+
+  const confirmRes = await postJsonSigned(endpoint, {
+    action: "confirm-upload",
+    url: blob.url,
+  });
+  const confirmed = await confirmRes.json();
+  if (!confirmRes.ok) throw new Error(`Upload rejected: ${confirmed.error}`);
+  return confirmed;
+}
+
 function parseArgs(argv) {
   const args = {};
   for (let i = 2; i < argv.length; i++) {
@@ -134,6 +193,13 @@ async function main() {
   // 2. Upload standalone media file
   if (typeof args.upload === "string") {
     const fileBuf = await fs.readFile(args.upload);
+    if (fileBuf.length > MAX_REQUEST_MEDIA_BYTES) {
+      const direct = await uploadDirect(baseUrl, args.upload, fileBuf);
+      if (direct) {
+        console.log(JSON.stringify(direct, null, 2));
+        process.exit(0);
+      }
+    }
     const form = new FormData();
     form.append("file", new Blob([fileBuf]), path.basename(args.upload));
     const res = await sendMultipartSigned(
@@ -170,17 +236,35 @@ async function main() {
     const parsed = JSON.parse(rawJson);
     const targetUrl = `${baseUrl}/api/news`;
 
-    if (args.image || args.video) {
+    let image =
+      typeof args.image === "string" ? await fs.readFile(args.image) : null;
+    let video =
+      typeof args.video === "string" ? await fs.readFile(args.video) : null;
+    if ((image?.length ?? 0) + (video?.length ?? 0) > MAX_REQUEST_MEDIA_BYTES) {
+      const directVideo = video && (await uploadDirect(baseUrl, args.video, video));
+      if (directVideo) {
+        parsed.videoSrc = directVideo.url;
+        parsed.isVideo = true;
+        video = null;
+      }
+      if (image && image.length + (video?.length ?? 0) > MAX_REQUEST_MEDIA_BYTES) {
+        const directImage = await uploadDirect(baseUrl, args.image, image);
+        if (directImage) {
+          parsed.image = directImage.url;
+          image = null;
+        }
+      }
+    }
+
+    if (image || video) {
       const form = new FormData();
       form.append("payload", JSON.stringify(parsed));
 
-      if (typeof args.image === "string") {
-        const imgBuf = await fs.readFile(args.image);
-        form.append("imageFile", new Blob([imgBuf]), path.basename(args.image));
+      if (image) {
+        form.append("imageFile", new Blob([image]), path.basename(args.image));
       }
-      if (typeof args.video === "string") {
-        const vidBuf = await fs.readFile(args.video);
-        form.append("videoFile", new Blob([vidBuf]), path.basename(args.video));
+      if (video) {
+        form.append("videoFile", new Blob([video]), path.basename(args.video));
       }
 
       const res = await sendMultipartSigned(targetUrl, "POST", form);

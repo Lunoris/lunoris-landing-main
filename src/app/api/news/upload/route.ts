@@ -5,6 +5,8 @@ import {
   withSecurityHeaders,
 } from "@/lib/newsAuth";
 import {
+  confirmDirectUpload,
+  createDirectUploadGrant,
   downloadAndSaveExternalMedia,
   MediaValidationError,
   saveUploadedFileObject,
@@ -20,7 +22,7 @@ const MAX_FILES_PER_UPLOAD = 20;
 export async function POST(req: NextRequest) {
   const contentType = req.headers.get("content-type") || "";
 
-  // 1. JSON mode: download & mirror an external media URL
+  // 1. JSON mode: mirror an external media URL, or handle a direct-to-Blob upload
   if (contentType.includes("application/json")) {
     const bodyResult = await readAuthenticatedJsonText(req, MAX_UPLOAD_JSON_BYTES);
     if (!bodyResult.ok) {
@@ -46,6 +48,19 @@ export async function POST(req: NextRequest) {
     }
 
     try {
+      if (parsed.action === "direct-upload") {
+        const grant = await createDirectUploadGrant(
+          typeof parsed.contentType === "string" ? parsed.contentType : "",
+          typeof parsed.size === "number" ? parsed.size : 0
+        );
+        return withSecurityHeaders(
+          NextResponse.json(
+            { ok: true, ...grant },
+            { status: 201, headers: { "Cache-Control": "no-store" } }
+          )
+        );
+      }
+
       const url = typeof parsed.url === "string" ? parsed.url : "";
       const kind =
         parsed.kind === "image" || parsed.kind === "video"
@@ -58,6 +73,13 @@ export async function POST(req: NextRequest) {
             { error: 'Field "url" is required when calling upload with JSON.' },
             { status: 400 }
           )
+        );
+      }
+
+      if (parsed.action === "confirm-upload") {
+        const asset = await confirmDirectUpload(url);
+        return withSecurityHeaders(
+          NextResponse.json({ ok: true, url: asset.url, asset }, { status: 201 })
         );
       }
 

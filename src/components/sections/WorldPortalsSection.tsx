@@ -42,10 +42,17 @@ const PORTAL_ENTER_LABELS: Record<string, string> = {
 
 type PortalTransitionPhase = "idle" | "centering" | "expanding";
 
-/** Transition SFX are only needed here, so they load once the home page is idle. */
+/** Transition SFX are only needed here; loaded ahead of time so they start on cue. */
 function preloadPortalAudio() {
   preloadShatteredAudio();
   preloadBreakerAudio();
+}
+
+/** Phones and data-saver visitors only download the SFX once they touch a portal. */
+function shouldPreloadPortalAudioOnIdle() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } })
+    .connection;
+  return !connection?.saveData && !window.matchMedia("(pointer: coarse)").matches;
 }
 
 function WorldPortalCard({
@@ -283,13 +290,18 @@ export function WorldPortalsSection() {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
     };
-    const idleId = idleWindow.requestIdleCallback
-      ? idleWindow.requestIdleCallback(preloadPortalAudio, { timeout: 6000 })
-      : window.setTimeout(preloadPortalAudio, 2500);
+    let idleId: number | null = null;
+    if (shouldPreloadPortalAudioOnIdle()) {
+      idleId = idleWindow.requestIdleCallback
+        ? idleWindow.requestIdleCallback(preloadPortalAudio, { timeout: 6000 })
+        : window.setTimeout(preloadPortalAudio, 2500);
+    }
 
     return () => {
-      if (idleWindow.cancelIdleCallback) idleWindow.cancelIdleCallback(idleId);
-      else window.clearTimeout(idleId);
+      if (idleId !== null) {
+        if (idleWindow.cancelIdleCallback) idleWindow.cancelIdleCallback(idleId);
+        else window.clearTimeout(idleId);
+      }
       window.removeEventListener("pageshow", onPageShowOrPop);
       window.removeEventListener("popstate", onPageShowOrPop);
       timersRef.current.forEach((id) => window.clearTimeout(id));
