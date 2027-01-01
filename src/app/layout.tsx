@@ -4,6 +4,7 @@ import { LanguageProvider } from "@/i18n/LanguageContext";
 import { GlobalStageOverlays } from "@/components/ui/GlobalStageOverlays";
 import { RouteReadySignal } from "@/components/ui/routeReady";
 import { DEFAULT_LOCALE, LOCALE_COOKIE_NAME } from "@/i18n/types";
+import { siteUrl } from "@/lib/siteUrl";
 import "./globals.css";
 
 const ovoFont = localFont({
@@ -16,22 +17,16 @@ const ovoFont = localFont({
   adjustFontFallback: false,
 });
 
-const siteUrl = (
-  process.env.LUNORIS_SITE_URL ||
-  process.env.NEXT_PUBLIC_SITE_URL ||
-  // Vercel's own production domain (follows a custom domain once one is added), else the live alias.
-  (process.env.VERCEL_PROJECT_PRODUCTION_URL && `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`) ||
-  "https://lunoris-landing-main.vercel.app"
-).replace(/\/+$/, "");
-
 const title = "Lunoris: Piece of Mind | Official Game Experience";
 const description =
   "Explore five interconnected realms inside a young artist's fractured subconscious in Lunoris: Piece of Mind, an emotional 3D action-adventure for PC, PlayStation 5, and Xbox Series X|S.";
 
-// Synchronously aligns <html lang> and <html dir> before first paint without forcing dynamic SSR cookies()
+// Synchronously aligns <html lang> and <html dir> before first paint without forcing dynamic SSR cookies().
+// The static HTML is English, so for other languages the page stays hidden (data-lang-pending, see
+// globals.css) until LanguageProvider has the dictionary; the timer shows it anyway if that fails.
 const LOCALE_BOOT_SCRIPT = `(function(){try{var k=${JSON.stringify(
   LOCALE_COOKIE_NAME
-)};var m=document.cookie.match(new RegExp("(?:^|;\\\\s*)"+k+"=([^;]+)"));var v=m?decodeURIComponent(m[1]):localStorage.getItem(k);var ok={en:1,ru:1,ar:1,de:1,fr:1,es:1,zh:1,ja:1};var l=v&&ok[v]?v:"en";var d=document.documentElement;d.lang=l;d.dir=l==="ar"?"rtl":"ltr";}catch(e){}})();`;
+)};var m=document.cookie.match(new RegExp("(?:^|;\\\\s*)"+k+"=([^;]+)"));var v=m?decodeURIComponent(m[1]):localStorage.getItem(k);var ok={en:1,ru:1,ar:1,de:1,fr:1,es:1,zh:1,ja:1};var l=v&&ok[v]?v:"en";var d=document.documentElement;d.lang=l;d.dir=l==="ar"?"rtl":"ltr";if(l!=="en"){d.setAttribute("data-lang-pending",l);setTimeout(function(){d.removeAttribute("data-lang-pending")},1200)}}catch(e){}})();`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),

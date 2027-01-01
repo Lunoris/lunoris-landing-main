@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/dream-levels" },
   title: "Dream Levels | Lunoris: Piece of Mind",
   description:
     "Journey through surreal 3D platforming Dream Doors — Pain, Guilt, and Breakthrough — inside Lunora's subconscious.",

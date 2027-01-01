@@ -27,6 +27,7 @@ export async function generateMetadata({
   return {
     title,
     description,
+    alternates: { canonical: `/news/${article.slug}` },
     openGraph: {
       type: "article",
       siteName: "Lunoris: Piece of Mind",

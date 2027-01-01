@@ -6,6 +6,7 @@ import { TeamPageClient } from "@/components/sections/TeamPageClient";
 export const revalidate = 300;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/team" },
   title: "The Studio & Team | Lunoris: Piece of Mind",
   description:
     "Meet the artists, engineers, designers, and writers crafting the subconscious worlds of Lunoris: Piece of Mind.",
