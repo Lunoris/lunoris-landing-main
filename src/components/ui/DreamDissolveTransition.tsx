@@ -36,13 +36,13 @@ export type ShatteredRealityOptions = DreamDissolveOptions;
 const SHATTERED_REALITY_EVENT = "lunoris:dream-dissolve";
 
 const GLASS_IN_URLS = [
-  "/assets/sfx/glass-transition-in-1.wav",
-  "/assets/sfx/glass-transition-in-2.wav",
+  "/assets/sfx/glass-transition-in-1.m4a",
+  "/assets/sfx/glass-transition-in-2.m4a",
 ];
 
 const GLASS_OUT_URLS = [
-  "/assets/sfx/glass-transition-out-1.wav",
-  "/assets/sfx/glass-transition-out-2.wav",
+  "/assets/sfx/glass-transition-out-1.m4a",
+  "/assets/sfx/glass-transition-out-2.m4a",
 ];
 
 let audioPreloadStarted = false;

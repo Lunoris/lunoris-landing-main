@@ -73,16 +73,25 @@ export function preloadDecodedAudioBuffer(
     return Promise.resolve(null);
   }
 
-  const task = (async (): Promise<AudioBuffer | null> => {
+  const fetchAndDecode = async (src: string): Promise<AudioBuffer | null> => {
     try {
-      const res = await fetch(url);
+      const res = await fetch(src);
       if (!res.ok) return null;
-      const arr = await res.arrayBuffer();
-      const decoded = await ctx.decodeAudioData(arr.slice(0));
-      setCachedDecodedAudioBuffer(url, decoded);
-      return decoded;
+      return await ctx.decodeAudioData(await res.arrayBuffer());
     } catch {
       return null;
+    }
+  };
+
+  const task = (async (): Promise<AudioBuffer | null> => {
+    try {
+      let decoded = await fetchAndDecode(url);
+      // Browsers built without AAC support get the original uncompressed file.
+      if (!decoded && url.endsWith(".m4a")) {
+        decoded = await fetchAndDecode(url.replace(/\.m4a$/, ".wav"));
+      }
+      if (decoded) setCachedDecodedAudioBuffer(url, decoded);
+      return decoded;
     } finally {
       inflightDecodes.delete(url);
     }

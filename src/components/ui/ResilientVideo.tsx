@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useRef } from "react";
 
 interface ResilientVideoProps {
   src: string;
+  /** Lighter file used instead of `src` on screens up to 768px wide. */
+  mobileSrc?: string;
   poster?: string;
   className?: string;
   preload?: "none" | "metadata" | "auto";
@@ -16,6 +18,7 @@ const ERROR_BACKOFF_MS = [700, 2000, 5000] as const;
 
 export function ResilientVideo({
   src,
+  mobileSrc,
   poster,
   className,
   preload = "auto",
@@ -201,7 +204,7 @@ export function ResilientVideo({
     <video
       ref={videoRef}
       className={className}
-      src={src}
+      src={mobileSrc ? undefined : src}
       poster={poster}
       autoPlay={controls}
       loop
@@ -234,6 +237,18 @@ export function ResilientVideo({
       }}
       onStalled={() => scheduleRecovery(false)}
       onError={() => scheduleRecovery(true)}
-    />
+    >
+      {mobileSrc ? (
+        <>
+          <source src={mobileSrc} type="video/mp4" media="(max-width: 768px)" />
+          {/* With <source> children, a load failure is reported on the last one. */}
+          <source
+            src={src}
+            type="video/mp4"
+            onError={() => scheduleRecovery(true)}
+          />
+        </>
+      ) : null}
+    </video>
   );
 }

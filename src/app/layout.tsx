@@ -38,7 +38,8 @@ export const metadata: Metadata = {
   title,
   description,
   icons: {
-    icon: "/assets/logo-square.png",
+    icon: { url: "/assets/logo-icon-96.png", type: "image/png", sizes: "96x96" },
+    apple: { url: "/assets/logo-icon-180.png", type: "image/png", sizes: "180x180" },
   },
   openGraph: {
     type: "website",
