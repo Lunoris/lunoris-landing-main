@@ -1,7 +1,7 @@
 # Lunoris: Piece of Mind — Official Landing Page & News Portal
 
 Official game website and news portal for **Lunoris: Piece of Mind** (PC, PlayStation 5 & Xbox Series X|S).  
-Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript 5**, and **Tailwind CSS v4**.
+Built with **Next.js 16 (App Router)**, **React 19**, and **TypeScript 5**, with plain CSS for styling.
 
 ---
 
