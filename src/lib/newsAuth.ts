@@ -6,7 +6,6 @@ import { NextResponse } from "next/server";
 const REPLAY_WINDOW_SECONDS = 300; // 5 minutes
 const AUTH_FAIL_WINDOW_MS = 15 * 60 * 1000; // 15 minutes
 const MAX_AUTH_FAILURES_PER_IP = 5;
-const MAX_GLOBAL_AUTH_FAILURES = 20;
 const WRITE_RATE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const MAX_WRITES_PER_HOUR = 40;
 const MAX_TRACKED_IPS = 2000;
@@ -22,10 +21,6 @@ interface RateRecord {
 }
 
 const ipRateMap = new Map<string, RateRecord>();
-
-let globalFailures = 0;
-let globalFirstFailureAt = 0;
-let globalBlockedUntil = 0;
 
 const usedHmacSignatures = new Map<string, number>();
 
@@ -119,6 +114,21 @@ function safeCompareStrings(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hashA, hashB) && a.length === b.length;
 }
 
+/** Checks `Authorization: Bearer <key>` or `X-Api-Key: <key>` against the configured key. */
+function hasValidApiKey(req: NextRequest, configuredApiKey: string): boolean {
+  const authHeader = req.headers.get("authorization")?.trim() || "";
+  const bearerToken = authHeader.toLowerCase().startsWith("bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const candidateKey = bearerToken || req.headers.get("x-api-key")?.trim() || "";
+
+  return (
+    Boolean(candidateKey) &&
+    configuredApiKey.length >= 32 &&
+    safeCompareStrings(candidateKey, configuredApiKey)
+  );
+}
+
 export function computeHmacV2Signature(
   secret: string,
   timestamp: string,
@@ -161,14 +171,6 @@ function recordAuthFailure(record: RateRecord, now: number) {
   if (record.failures >= MAX_AUTH_FAILURES_PER_IP) {
     record.blockedUntil = now + AUTH_FAIL_WINDOW_MS;
   }
-
-  if (globalFailures === 0) {
-    globalFirstFailureAt = now;
-  }
-  globalFailures += 1;
-  if (globalFailures >= MAX_GLOBAL_AUTH_FAILURES) {
-    globalBlockedUntil = now + AUTH_FAIL_WINDOW_MS;
-  }
 }
 
 interface PreBodyGateResult {
@@ -188,18 +190,11 @@ function checkAccessPreconditions(req: NextRequest): PreBodyGateResult {
   const ip = getClientIp(req);
   const record = getOrCreateRecord(ip, now);
 
-  if (
-    now - globalFirstFailureAt > AUTH_FAIL_WINDOW_MS &&
-    globalBlockedUntil <= now
-  ) {
-    globalFailures = 0;
-    globalFirstFailureAt = now;
-  }
-
-  // 1. Check per-IP or global brute-force lockout
-  if (record.blockedUntil > now || globalBlockedUntil > now) {
-    const unlockAt = Math.max(record.blockedUntil, globalBlockedUntil);
-    const retryAfterSec = Math.ceil((unlockAt - now) / 1000);
+  // 1. Check the per-IP brute-force lockout. There is deliberately no site-wide lockout:
+  // it let anyone stop the studio from publishing just by sending bad keys, and 32+ character
+  // secrets cannot be guessed online anyway.
+  if (record.blockedUntil > now) {
+    const retryAfterSec = Math.ceil((record.blockedUntil - now) / 1000);
     return {
       ok: false,
       now,
@@ -420,18 +415,7 @@ export function verifyNewsWriteAuth(
   }
 
   // 4B. Try Bearer Token or X-Api-Key verification
-  const authHeader = req.headers.get("authorization")?.trim() || "";
-  const bearerToken = authHeader.toLowerCase().startsWith("bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-  const xApiKey = req.headers.get("x-api-key")?.trim() || "";
-  const candidateKey = bearerToken || xApiKey;
-
-  if (
-    candidateKey &&
-    configuredApiKey.length >= 32 &&
-    safeCompareStrings(candidateKey, configuredApiKey)
-  ) {
+  if (hasValidApiKey(req, configuredApiKey)) {
     if (shouldRecord) {
       record.failures = 0;
       record.writes += 1;
@@ -499,19 +483,15 @@ async function readBoundedRequestBuffer(
     }
   }
 
-  const hasBearerCandidate = Boolean(
-    req.headers.get("authorization")?.trim() ||
-      req.headers.get("x-api-key")?.trim()
-  );
-
   // 3. If no HMAC headers are supplied, verify Bearer key BEFORE reading the stream
   if (!pre.hasHmacHeaders) {
     const auth = verifyNewsWriteAuth(req, "", options);
     if (!auth.ok && auth.response) {
       return { ok: false, response: withSecurityHeaders(auth.response) };
     }
-  } else if (!hasBearerCandidate) {
-    // Validate HMAC timestamp window & signature format BEFORE buffering body stream
+  } else if (!hasValidApiKey(req, pre.configuredApiKey)) {
+    // Validate HMAC timestamp window & signature format BEFORE buffering body stream.
+    // A wrong API key sent next to the HMAC headers must not skip this check.
     const lowerSig = pre.signatureHeader.toLowerCase();
     const validFormat =
       /^v2=[0-9a-f]{64}$/.test(lowerSig) ||

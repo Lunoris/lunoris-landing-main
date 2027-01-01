@@ -98,7 +98,7 @@ LUNORIS_ALLOWED_IPS=""
 ```
 
 #### Built-in Security Layers
-- **HMAC-SHA256 Request Signing + Replay Protection**: Verifies `X-Lunoris-Timestamp` (must be within `±300s` of server time) and `X-Lunoris-Signature: sha256=<HMAC(secret, timestamp + "." + rawBody)>`.
+- **HMAC-SHA256 Request Signing + Replay Protection**: Verifies `X-Lunoris-Timestamp` (must be within `±300s` of server time) and `X-Lunoris-Signature: v2=<HMAC(secret, canonical)>`, where `canonical` is `v2.<timestamp>.<METHOD>.<pathname>.<sha256 hex of rawBody>`. The older `sha256=<HMAC(secret, timestamp + "." + rawBody)>` form is accepted only on `POST /api/team`, for the Wiki webhook.
 - **Timing-Safe Bearer Token Auth**: Verifies `Authorization: Bearer <key>` or `X-Api-Key` using `crypto.timingSafeEqual` over SHA-256 digests so secret length and characters cannot be leaked via timing attacks.
 - **Brute-Force Lockout & Rate Limiting**: Locks out an IP (`429 Too Many Requests`) for 15 minutes after 5 failed authentication attempts and caps write operations at 40 per hour.
 - **Binary Magic Bytes Media Verification**: Inspects raw file header bytes (`JPG`, `PNG`, `WEBP`, `AVIF`, `MP4`, `WEBM`) rather than trusting file extensions or `Content-Type`. Explicitly blocks `SVG`, `HTML`, and scripts to prevent Stored XSS.
@@ -126,11 +126,17 @@ Every news article supports media (`image`, `videoSrc`, `sections[].image`) in *
 1. **Direct Binary File Upload (`multipart/form-data`)**:
    - Upload files directly in `POST /api/news` (`imageFile`, `videoFile`, `sectionImage_0`, ...) or first via `POST /api/news/upload`.
    - Size limits: **15 MB** per image (`JPG`, `PNG`, `WEBP`, `AVIF`), **60 MB** per video (`MP4`, `WEBM`).
-   - Saved atomically to `/uploads/news/<timestamp>-<sha256>.<ext>`.
+   - Saved to Vercel Blob when `BLOB_READ_WRITE_TOKEN` is set, otherwise to `/uploads/news/<timestamp>-<sha256>.<ext>`.
+   - **On Vercel a request body cannot exceed 4.5 MB.** For larger files use the direct upload below (the CLI does this automatically).
 2. **External Media URL (`https://...`) or Local Asset Path (`/assets/...`)**:
    - Pass any valid `https://` image/video link or `/assets/...` path directly inside the JSON body.
 3. **Server-Side Remote URL Mirroring (`"mirrorExternalMedia": true`)**:
    - Pass external `https://` links in your JSON along with `"mirrorExternalMedia": true` (or call `POST /api/news/upload` with `{ "url": "https://..." }`), and the server will download the remote file, verify its Magic Bytes, and store a local copy in `/uploads/news/`.
+
+4. **Direct Upload to Vercel Blob (files over 4.5 MB)**:
+   1. `POST /api/news/upload` with `{ "action": "direct-upload", "contentType": "video/mp4", "size": <bytes> }` returns `pathname` and a `clientToken` valid for 10 minutes and for that one file.
+   2. Send the file with `put(pathname, file, { access: "public", token: clientToken, contentType })` from `@vercel/blob/client`.
+   3. `POST /api/news/upload` with `{ "action": "confirm-upload", "url": "<blob url>" }` checks the file's binary signature (a mismatch is deleted) and returns the URL to use in the article.
 
 ---
 

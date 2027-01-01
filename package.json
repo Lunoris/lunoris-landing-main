@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test tests/security-and-validation.test.ts"
+    "test": "tsx --test \"tests/*.test.ts\""
   },
   "dependencies": {
     "@vercel/blob": "2.9.0",

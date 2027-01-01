@@ -5,7 +5,8 @@ import http from "http";
 import https from "https";
 import net from "net";
 import path from "path";
-import { put } from "@vercel/blob";
+import { del, head, put } from "@vercel/blob";
+import { generateClientTokenFromReadWriteToken } from "@vercel/blob/client";
 
 export const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 export const MAX_VIDEO_BYTES = 60 * 1024 * 1024; // 60 MB
@@ -219,6 +220,119 @@ export async function saveUploadedFileObject(
 
   const buf = Buffer.from(await file.arrayBuffer());
   return saveUploadedMediaBuffer(buf, expectedKind);
+}
+
+const DIRECT_UPLOAD_TYPES: Record<string, Pick<DetectedMediaType, "ext" | "kind">> = {
+  "image/jpeg": { ext: "jpg", kind: "image" },
+  "image/png": { ext: "png", kind: "image" },
+  "image/webp": { ext: "webp", kind: "image" },
+  "image/avif": { ext: "avif", kind: "image" },
+  "video/mp4": { ext: "mp4", kind: "video" },
+  "video/webm": { ext: "webm", kind: "video" },
+};
+const DIRECT_UPLOAD_PATH = /^news\/media\/\d+-[0-9a-f]{16}\.(?:jpg|png|webp|avif|mp4|webm)$/;
+const DIRECT_UPLOAD_TTL_MS = 10 * 60 * 1000;
+
+export interface DirectUploadGrant {
+  pathname: string;
+  clientToken: string;
+  contentType: string;
+}
+
+/**
+ * Lets an authenticated publisher send one file straight to Vercel Blob. Vercel rejects request
+ * bodies over 4.5 MB before they reach our routes, so larger media cannot be posted to the API.
+ * The token only allows this exact path, content type and size, for 10 minutes.
+ */
+export async function createDirectUploadGrant(
+  contentType: string,
+  size: number
+): Promise<DirectUploadGrant> {
+  if (!process.env.BLOB_READ_WRITE_TOKEN) {
+    throw new MediaValidationError(
+      "Direct uploads need Vercel Blob storage, which is not configured on this server.",
+      501
+    );
+  }
+  const type = Object.hasOwn(DIRECT_UPLOAD_TYPES, contentType)
+    ? DIRECT_UPLOAD_TYPES[contentType]
+    : null;
+  if (!type) {
+    throw new MediaValidationError(
+      "Unsupported media type. Allowed: JPG, PNG, WEBP, AVIF, MP4, WEBM."
+    );
+  }
+  const maxBytes = type.kind === "video" ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+  if (!Number.isInteger(size) || size <= 0) {
+    throw new MediaValidationError('Field "size" must be the file size in bytes.');
+  }
+  if (size > maxBytes) {
+    throw new MediaValidationError(
+      `File exceeds maximum allowed size for ${type.kind} (${Math.round(maxBytes / (1024 * 1024))} MB).`,
+      413
+    );
+  }
+
+  const pathname = `news/media/${Date.now()}-${crypto.randomBytes(8).toString("hex")}.${type.ext}`;
+  const clientToken = await generateClientTokenFromReadWriteToken({
+    pathname,
+    allowedContentTypes: [contentType],
+    maximumSizeInBytes: size,
+    validUntil: Date.now() + DIRECT_UPLOAD_TTL_MS,
+  });
+  return { pathname, clientToken, contentType };
+}
+
+/**
+ * Checks a file that was sent straight to Blob by its binary signature, like any other upload.
+ * A file whose content does not match its declared type is deleted.
+ */
+export async function confirmDirectUpload(
+  url: string
+): Promise<Omit<SavedMediaAsset, "sha256">> {
+  let stored: Awaited<ReturnType<typeof head>>;
+  try {
+    // Looks the file up in our own store; the caller's URL is never fetched.
+    stored = await head(url);
+  } catch {
+    throw new MediaValidationError("Uploaded file was not found in storage.", 404);
+  }
+  if (!DIRECT_UPLOAD_PATH.test(stored.pathname)) {
+    throw new MediaValidationError("This file is not a direct news upload.");
+  }
+
+  const res = await fetch(stored.url, {
+    headers: { Range: "bytes=0-15" },
+    cache: "no-store",
+  });
+  if (!res.ok || !res.body) {
+    throw new Error(`Stored upload could not be read (HTTP ${res.status}).`);
+  }
+  // Read only the signature, even if the storage ignores the Range header.
+  const reader = res.body.getReader();
+  let header = Buffer.alloc(0);
+  while (header.length < 16) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    header = Buffer.concat([header, value]);
+  }
+  await reader.cancel().catch(() => undefined);
+
+  const detected = detectMediaMagicBytes(header.subarray(0, 16));
+  if (!detected || detected.mime !== stored.contentType) {
+    await del(stored.url);
+    throw new MediaValidationError(
+      "The uploaded file's content does not match its type, so it was removed."
+    );
+  }
+
+  return {
+    url: stored.url,
+    filename: path.posix.basename(stored.pathname),
+    mime: detected.mime,
+    kind: detected.kind,
+    size: stored.size,
+  };
 }
 
 function isPrivateIpv4Octets(
