@@ -10,7 +10,6 @@ import {
   DreamLevelEmblem,
   type DreamLevelEmblemKind,
 } from "@/components/ui/DreamLevelEmblems";
-import { DreamWalkerScene, type DreamWalkerHandle } from "@/components/dream/DreamWalker";
 import { useLanguage } from "@/i18n/LanguageContext";
 
 const LEVEL_EMBLEMS: DreamLevelEmblemKind[] = ["pain", "guilt", "breakthrough"];
@@ -130,7 +129,6 @@ export default function DreamLevelsPage() {
   const tunnelRingRefs = useRef<(HTMLDivElement | null)[]>([]);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
   const compassDotRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const walkerRef = useRef<DreamWalkerHandle | null>(null);
 
   const scrollToStop = useCallback((targetStop: number) => {
     const track = trackRef.current;
@@ -196,9 +194,6 @@ export default function DreamLevelsPage() {
     };
 
     const applyStageTransforms = (p: number) => {
-      // The walker takes raw progress: she keeps walking while a card rests at its stop.
-      walkerRef.current?.update(p);
-
       const s = progressToStage(p);
       const nearestStop = Math.round(s);
       if (nearestStop !== lastReportedStop) {
@@ -422,9 +417,6 @@ export default function DreamLevelsPage() {
                 />
               ))}
             </div>
-
-            {/* Lunora walking the path at the side, with stones drifting past her */}
-            <DreamWalkerScene ref={walkerRef} />
 
             {/* Stationary camera stage: all waypoints & winding routes travel through (50%, 50%) */}
             <div
