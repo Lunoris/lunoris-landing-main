@@ -316,7 +316,8 @@ export async function confirmDirectUpload(
     if (done) break;
     header = Buffer.concat([header, value]);
   }
-  await reader.cancel().catch(() => undefined);
+  // Not awaited: Next tees fetch bodies, and cancelling one branch waits for the other.
+  void reader.cancel().catch(() => undefined);
 
   const detected = detectMediaMagicBytes(header.subarray(0, 16));
   if (!detected || detected.mime !== stored.contentType) {
